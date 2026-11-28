@@ -91,8 +91,8 @@ details.list .rows{border-top:1px solid var(--line)}
 .link{background:none;border:0;color:var(--sub);font:inherit;font-size:12.5px;text-decoration:underline;padding:8px 0;cursor:pointer}
 
 /* 폼 */
-.seg{display:grid;grid-template-columns:repeat(4,1fr);background:var(--soft);border-radius:12px;padding:3px;margin-bottom:12px;gap:2px}
-.seg button{border:0;background:none;padding:9px 0;border-radius:9px;font:inherit;font-size:14px;color:var(--sub);font-weight:600;cursor:pointer}
+.seg{display:grid;grid-template-columns:repeat(5,1fr);background:var(--soft);border-radius:12px;padding:3px;margin-bottom:12px;gap:2px}
+.seg button{border:0;background:none;padding:9px 0;border-radius:9px;font:inherit;font-size:13px;letter-spacing:-.02em;color:var(--sub);font-weight:600;cursor:pointer}
 .seg button.on{background:var(--card);color:var(--ink);box-shadow:var(--shadow)}
 .form label,.form .field{display:block;margin-bottom:14px}
 .form .lbl,.form label>span{display:block;font-size:12.5px;color:var(--sub);font-weight:600;margin-bottom:5px}
@@ -260,6 +260,41 @@ const curCar = () => { const cs = cars(); return cs.find(c => c.ID === S.car) ||
 // 정비 항목 적용: 공통(빈칸) / 내연(전기 제외) / 디젤·가솔린·LPG·전기(동력과 같을 때)
 const applies = (item, car) => { const a = item.적용 || '공통', p = (car && car.동력) || ''; return a === '공통' || (a === '내연' && p !== '전기') || a === p; };
 const isLink = v => !v || /^https:\/\/\S+$/.test(v);
+const isEV = car => (car && car.동력) === '전기';
+const fuelKinds = car => isEV(car) ? ['충전(완속)','충전(급속)'] : ['주유'];
+// 새 시트가 아직 없는 API(재배포 전)에서도 화면이 깨지지 않게 빈 목록으로 채움
+const normDB = db => { ['R_연료충전','M_보험보증'].forEach(k => { if (!Array.isArray(db[k])) db[k] = []; }); return db; };
+
+/* ===== 보험·보증 만기 ===== */
+function warranties(car, curKm){
+  const t = today();
+  const rows = ofCar(DB['M_보험보증'], car.ID).map(w => {
+    const end = parseD(w.만료일), days = end ? dayDiff(t, end) : null;
+    const kmLeft = isNum(w.만료km) ? w.만료km - curKm : null;
+    const expired = (days != null && days < 0) || (kmLeft != null && kmLeft < 0);
+    const soon = !expired && ((days != null && days <= 60) || (kmLeft != null && kmLeft <= 3000));
+    return { w, days, kmLeft, expired, level: expired ? 'unk' : soon ? 'soon' : 'ok' };
+  }).sort((a, b) => String(b.w.만료일 || '').localeCompare(String(a.w.만료일 || '')));
+  // 보험이 하나도 유효하지 않으면(갱신 미입력) 알림
+  const ins = rows.filter(r => r.w.구분 === '보험');
+  const insLapsed = ins.length > 0 && !ins.some(r => !r.expired);
+  return { active: rows.filter(r => !r.expired), past: rows.filter(r => r.expired), soon: rows.filter(r => r.level === 'soon'), insLapsed };
+}
+function wRow(r){
+  const w = r.w, parts = [w.구분];
+  if (w.만료일) parts.push(r.expired && r.days != null && r.days < 0 ? `${w.만료일} 만료` : `${w.만료일}까지${r.days != null ? ` (D-${r.days})` : ''}`);
+  if (isNum(w.만료km)) parts.push(r.kmLeft < 0 ? `${fmt(w.만료km)}km 초과` : `${fmt(w.만료km)}km까지 ${fmt(r.kmLeft)}km 남음`);
+  return `<button class="row" data-edit="M_보험보증|${esc(w.ID)}"><span class="dot ${r.level}"></span>
+    <div class="rm"><div class="rt">${esc(w.명칭 || w.구분)}</div><div class="rs">${esc(parts.join(' · '))}</div></div>
+    <span class="badge ${r.level}">${r.expired ? '만료' : r.level === 'soon' ? '만기 임박' : '유효'}</span>${w.증빙링크 && isLink(w.증빙링크) ? `<span class="clip" data-link="${esc(w.증빙링크)}" role="link" aria-label="증빙 열기">📎</span>` : ''}</button>`;
+}
+/* ===== 연비·전비 (기록된 주행거리 차이 ÷ 넣은 양, 첫 기록의 양은 제외) ===== */
+function efficiency(car){
+  const f = ofCar(DB['R_연료충전'], car.ID).filter(r => isNum(r.주행거리) && isNum(r.양) && r.양 > 0).sort((a, b) => a.주행거리 - b.주행거리);
+  if (f.length < 2) return null;
+  const dist = f[f.length - 1].주행거리 - f[0].주행거리, qty = f.slice(1).reduce((a, r) => a + r.양, 0);
+  return dist > 0 && qty > 0 ? dist / qty : null;
+}
 
 function applyDemo(db, op){
   const rows = db[op.sheet]; const f = idField(op.sheet);
@@ -291,9 +326,10 @@ function calc(db){
   const itemMap = Object.fromEntries(db['M_정비항목'].map(i => [i.항목코드, i]));
   const hist = ofCar(db['R_정비이력'], car.ID), odo = ofCar(db['R_주행거리'], car.ID), tax = ofCar(db['R_세금보험'], car.ID);
   const t = today();
-  const kms = [...odo, ...hist, ...tax].map(r => r.주행거리).filter(isNum);
+  const fuel = ofCar(db['R_연료충전'] || [], car.ID);
+  const kms = [...odo, ...hist, ...tax, ...fuel].map(r => r.주행거리).filter(isNum);
   const currentKm = kms.length ? Math.max(...kms) : 0;
-  const pts = [...odo, ...hist, ...tax].filter(r => r.일자 && isNum(r.주행거리))
+  const pts = [...odo, ...hist, ...tax, ...fuel].filter(r => r.일자 && isNum(r.주행거리))
     .map(r => ({ d: parseD(r.일자), km: r.주행거리 })).filter(p => p.d).sort((a,b) => a.d - b.d);
   let rate = null, asOf = null;
   if (pts.length) asOf = pts[pts.length-1].d;
@@ -349,17 +385,22 @@ let C = null;
 /* ===== 폼 스펙 ===== */
 const FIELDS = {
   'R_정비이력': [['일자','date'],['주행거리','num'],['항목명','text'],['업체','text'],['비용','num'],['비고','text'],['증빙링크','url']],
-  'R_세금보험': [['일자','date'],['구분','select',['자동차세','보험','종합검사','기타']],['금액','num'],['주행거리','num'],['비고','text'],['증빙링크','url']],
+  'R_연료충전': [['일자','date'],['주행거리','num'],['구분','select',['주유','충전(완속)','충전(급속)']],['양','num'],['금액','num'],['장소','text'],['비고','text'],['증빙링크','url']],
+  'M_보험보증': [['구분','select',['보험','보증','기타']],['명칭','text'],['시작일','date'],['만료일','date'],['만료km','num'],['금액','num'],['비고','text'],['증빙링크','url']],
+  'R_세금보험': [['일자','date'],['구분','select',['자동차세','보험','종합검사','세차','통행·주차','과태료','기타']],['금액','num'],['주행거리','num'],['비고','text'],['증빙링크','url']],
   'R_사고':     [['일자','date'],['내용','area'],['처리상태','select',['메모','접수','진행','종결']],['비고','text'],['증빙링크','url']],
   'M_차량':     [['별칭','text'],['차종','text'],['최초등록일','date'],['다음검사일','date'],['증빙폴더','url'],['비고','area']],
   'R_주행거리': [['일자','date'],['주행거리','num'],['비고','text']]
 };
-const TYPES = { '정비':'R_정비이력', '세금·보험':'R_세금보험', '사고':'R_사고', '주행거리':'R_주행거리' };
-const PREFIX = { 'R_정비이력':'H', 'R_세금보험':'T', 'R_사고':'A', 'R_주행거리':'K' };
+const TYPES = { '정비':'R_정비이력', '주유·충전':'R_연료충전', '세금·기타':'R_세금보험', '사고':'R_사고', '주행거리':'R_주행거리' };
+const PREFIX = { 'R_정비이력':'H', 'R_세금보험':'T', 'R_사고':'A', 'R_주행거리':'K', 'R_연료충전':'F', 'M_보험보증':'W' };
 const LABEL = { '주행거리':'주행거리 (km)', '금액':'금액 (원)', '비용':'비용 (원)', '증빙링크':'증빙 링크 (선택 · 드라이브 파일 링크)', '증빙폴더':'증빙 폴더 링크 (드라이브 폴더)' };
 
 function fieldHTML(sheet, [name, kind, opts], val){
-  const lbl = LABEL[name] || name;
+  let lbl = LABEL[name] || name;
+  if (sheet === 'R_연료충전' && name === '구분') opts = [...new Set([...fuelKinds(C.car), ...(val ? [val] : [])])];
+  if (sheet === 'R_연료충전' && name === '양') lbl = isEV(C.car) ? '충전량 (kWh)' : '주유량 (L)';
+  if (sheet === 'R_연료충전' && name === '금액') lbl = '금액 (원)';
   const v = val ?? '';
   if (kind === 'select') return `<label><span>${lbl}</span><select name="${name}">${opts.map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label>`;
   if (kind === 'area') return `<label><span>${lbl}</span><textarea name="${name}">${esc(v)}</textarea></label>`;
@@ -419,6 +460,8 @@ function statusRow(s){
 function renderHome(){
   const el = $('#tab-home'); const car = C.car;
   const yearSum = sumYear(new Date().getFullYear());
+  const W = warranties(car, C.currentKm), eff = efficiency(car), ev = isEV(car);
+  const fuelYear = ofCar(DB['R_연료충전'], car.ID).filter(r => isNum(r.금액) && String(r.일자 || '').startsWith(new Date().getFullYear() + '-')).reduce((a, r) => a + r.금액, 0);
   const dday = car.다음검사일 ? dayDiff(C.t, parseD(car.다음검사일)) : null;
   const urgent = C.status.filter(s => s.level === 'over' || s.level === 'soon');
   const unk = C.status.filter(s => s.level === 'unk');
@@ -434,18 +477,24 @@ function renderHome(){
     <div class="sub">${C.asOf ? ymd(C.asOf) + ' 기준' : ''}${C.rate ? ` · 하루 평균 약 ${Math.round(C.rate)}km (월 ${fmt(Math.round(C.rate*30.4/10)*10)}km)` : ''}</div>
     <button class="btn" data-go="input" data-type="주행거리">주행거리 갱신</button></div>
   <div class="stats">
-    <div class="stat"><div class="lb">올해 지출</div><div class="v">${yearSum ? won(yearSum) : '—'}</div><div class="s">${yearSum ? '정비·세금·보험' : '비용 입력 시 집계'}</div></div>
+    <div class="stat"><div class="lb">올해 지출</div><div class="v">${yearSum ? won(yearSum) : '—'}</div><div class="s">${yearSum ? '정비·주유·세금 등' : '비용 입력 시 집계'}</div></div>
     <div class="stat"><div class="lb">다음 종합검사</div><div class="v">${dday == null ? '—' : dday > 0 ? 'D-' + dday : dday === 0 ? 'D-day' : 'D+' + (-dday)}</div><div class="s">${esc(car.다음검사일 || '')}</div></div>
+    <div class="stat"><div class="lb">평균 ${ev ? '전비' : '연비'}</div><div class="v">${eff ? eff.toFixed(1) : '—'}<small style="font-size:13px;font-weight:600"> ${ev ? 'km/kWh' : 'km/L'}</small></div><div class="s">${eff ? '주유·충전 기록 기준 (대략)' : '주행거리와 함께 2회 이상 입력 시'}</div></div>
+    <div class="stat"><div class="lb">올해 ${ev ? '충전비' : '주유비'}</div><div class="v">${fuelYear ? won(fuelYear) : '—'}</div><div class="s"><button class="link" style="padding:0" data-go="input" data-type="주유·충전">${ev ? '충전' : '주유'} 기록하기</button></div></div>
   </div>
   <div class="acts1">${isLink(car.증빙폴더) && car.증빙폴더 ? `<a class="btn" href="${esc(car.증빙폴더)}" target="_blank" rel="noopener">📁 증빙 폴더 열기</a>` : ''}<button class="btn" data-act="carEdit">차량 정보 수정</button></div>
   <div class="h3">지금 챙길 것</div>
-  ${urgent.length ? `<div class="list">${urgent.map(statusRow).join('')}</div>` : `<div class="card empty">기한이 임박하거나 지난 항목이 없습니다 👍</div>`}
+  ${W.insLapsed ? `<div class="card watch"><b>보험이 만료된 상태로 보입니다</b><p>갱신하셨다면 아래 보험·보증에서 새 계약을 추가해 주세요.</p></div>` : ''}
+  ${urgent.length || W.soon.length ? `<div class="list">${W.soon.map(wRow).join('')}${urgent.map(statusRow).join('')}</div>` : `<div class="card empty">기한이 임박하거나 지난 항목이 없습니다 👍</div>`}
   ${watch.length ? `<div class="h3">관찰 중</div>${watch.map(i => `<div class="card watch"><b>${esc(i.항목명)}</b><p>${esc(i.관찰)}</p></div>`).join('')}` : ''}
   ${unk.length ? `<div class="h3">기록 확인 필요 · ${unk.length}건</div><div class="list">${unk.map(statusRow).join('')}</div>
     <div class="note">원본 차계부에 교체 기록이 없는 항목입니다. 이미 교체하셨다면 항목을 눌러 이력으로 입력해 주세요.</div>` : ''}
   ${next ? `<div class="h3">다음 로드맵</div><div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline"><b style="font-size:18px">${fmt(next.예정km)}km</b><span class="badge ${next.level}">${next.remKm < 0 ? fmt(-next.remKm) + 'km 지남' : fmt(next.remKm) + 'km 남음'}</span></div>
     <div class="rt" style="margin-top:6px">${esc(next.구분)} · ${esc(next.항목)}</div>
     <div class="bar"><i style="width:${pct}%"></i></div><div class="rs">${next.estDays != null ? eta(next.estDays) : ''}</div></div>` : ''}
+  <div class="h3" style="display:flex;justify-content:space-between;align-items:center">보험·보증<button class="link" style="padding:0" data-act="wAdd">+ 추가</button></div>
+  ${W.active.length ? `<div class="list">${W.active.map(wRow).join('')}</div>` : `<div class="card empty">등록된 보험·보증이 없습니다. 만기일을 넣으면 60일 전부터 알려 드립니다.</div>`}
+  ${W.past.length ? `<details class="list"><summary>지난 보험·보증 ${W.past.length}개</summary><div class="rows">${W.past.map(wRow).join('')}</div></details>` : ''}
   <details class="list"><summary>여유 있는 항목 ${oks.length}개</summary><div class="rows">${oks.map(statusRow).join('')}</div></details>
   ${car.비고 ? `<details class="card"><summary>차량 메모</summary><div class="inner">${esc(car.비고)}</div></details>` : ''}
   <div style="text-align:center"><button class="link" data-act="conn">구글시트 연결 설정</button>${apiUrl() ? '' : ` · <button class="link" data-act="reset">데모 데이터 되돌리기</button>`}</div>`;
@@ -509,10 +558,10 @@ function renderInput(){
     body = FIELDS[sheet].map(f => {
       let v = null;
       if (f[0] === '일자') v = ymd(C.t);
-      if (f[0] === '주행거리' && (type === '주행거리' || type === '세금·보험')) v = type === '주행거리' ? C.currentKm : null;
+      if (f[0] === '주행거리' && (type === '주행거리' || type === '세금·기타' || type === '주유·충전')) v = type === '주행거리' ? C.currentKm : null;
       return fieldHTML(sheet, f, v);
     }).join('');
-    if (type === '세금·보험') body += `<label id="nextInsp" style="display:none"><span>다음 검사일</span><input type="date" name="다음검사일"></label>`;
+    if (type === '세금·기타') body += `<label id="nextInsp" style="display:none"><span>다음 검사일</span><input type="date" name="다음검사일"></label>`;
   }
   el.innerHTML = `<h2 class="h2">기록 입력</h2>
     <div class="seg">${Object.keys(TYPES).map(t => `<button type="button" data-type="${t}" class="${t === type ? 'on' : ''}">${t}</button>`).join('')}</div>
@@ -536,7 +585,12 @@ async function submitForm(form){
     if (!isNum(f.주행거리) || !f.일자) return err.textContent = '일자와 주행거리를 입력해 주세요.';
     if (f.주행거리 < C.currentKm) return err.textContent = `현재 기록(${fmt(C.currentKm)}km)보다 작습니다. 숫자를 확인해 주세요.`;
     push(sheet, f);
-  } else if (type === '세금·보험') {
+  } else if (type === '주유·충전') {
+    if (!f.일자) return err.textContent = '일자를 입력해 주세요.';
+    if (!isNum(f.금액) && !isNum(f.양)) return err.textContent = '금액이나 양 중 하나는 입력해 주세요.';
+    if (isNum(f.주행거리) && f.주행거리 < C.currentKm) return err.textContent = `현재 기록(${fmt(C.currentKm)}km)보다 작습니다. 숫자를 확인해 주세요.`;
+    push(sheet, f);
+  } else if (type === '세금·기타') {
     if (!f.일자) return err.textContent = '일자를 입력해 주세요.';
     if (!isNum(f.금액) && f.구분 !== '종합검사') return err.textContent = '금액을 입력해 주세요.';
     push(sheet, f);
@@ -554,7 +608,7 @@ async function submitForm(form){
 }
 async function commit(ops, msg, after){
   const btns = $$('button[type=submit],.sheet .btn'); btns.forEach(b => b.disabled = true);
-  try { DB = await API.send(ops); S.pending = null; toast(msg); closeSheet(); if (after) after(); else render(); }
+  try { DB = normDB(await API.send(ops)); S.pending = null; toast(msg); closeSheet(); if (after) after(); else render(); }
   catch (e) { toast('저장 실패: ' + e.message); const er = $('#ferr'); if (er) er.textContent = '저장하지 못했습니다. 연결을 확인하고 다시 시도해 주세요.'; }
   finally { btns.forEach(b => b.disabled = false); }
 }
@@ -564,14 +618,15 @@ function allRecords(){
   const r = [];
   const id = C.car.ID;
   ofCar(DB['R_정비이력'], id).forEach(x => r.push({ sheet:'R_정비이력', kind:'정비', id:x.ID, date:x.일자, km:x.주행거리, title:x.항목명, meta:[x.업체, x.비고].filter(Boolean).join(' · '), amt:x.비용, link:x.증빙링크 }));
-  ofCar(DB['R_세금보험'], id).forEach(x => r.push({ sheet:'R_세금보험', kind:'세금·보험', id:x.ID, date:x.일자, km:x.주행거리, title:x.구분, meta:x.비고 || '', amt:x.금액, link:x.증빙링크 }));
+  ofCar(DB['R_세금보험'], id).forEach(x => r.push({ sheet:'R_세금보험', kind:'세금·기타', id:x.ID, date:x.일자, km:x.주행거리, title:x.구분, meta:x.비고 || '', amt:x.금액, link:x.증빙링크 }));
+  ofCar(DB['R_연료충전'], id).forEach(x => r.push({ sheet:'R_연료충전', kind:'주유·충전', id:x.ID, date:x.일자, km:x.주행거리, title:[x.구분, isNum(x.양) ? fmt(x.양) + (String(x.구분 || '').startsWith('충전') ? 'kWh' : 'L') : ''].filter(Boolean).join(' '), meta:[x.장소, x.비고].filter(Boolean).join(' · '), amt:x.금액, link:x.증빙링크 }));
   ofCar(DB['R_사고'], id).forEach(x => r.push({ sheet:'R_사고', kind:'사고', id:x.ID, date:x.일자, km:null, title:x.내용, meta:[x.처리상태, x.비고].filter(Boolean).join(' · '), amt:null, link:x.증빙링크 }));
   ofCar(DB['R_주행거리'], id).forEach(x => r.push({ sheet:'R_주행거리', kind:'주행거리', id:x.ID, date:x.일자, km:x.주행거리, title:'주행거리 기록', meta:x.비고 || '', amt:null }));
   return r;
 }
 function renderHistory(){
   const el = $('#tab-history');
-  const chips = ['전체','정비','세금·보험','사고','주행거리'];
+  const chips = ['전체','정비','주유·충전','세금·기타','사고','주행거리'];
   el.innerHTML = `<h2 class="h2">이력</h2>
     <div class="chips">${chips.map(c => `<button class="chip ${c === S.hFilter ? 'on' : ''}" data-chip="${c}">${c}</button>`).join('')}</div>
     <input class="search" id="hq" type="search" placeholder="항목·업체·메모 검색" value="${esc(S.hq)}">
@@ -582,7 +637,7 @@ function renderHistory(){
 }
 function renderHistoryList(){
   const box = $('#hlist'); if (!box) return;
-  let recs = allRecords().filter(r => S.hFilter === '전체' ? r.kind !== '주행거리' : r.kind === S.hFilter);
+  let recs = allRecords().filter(r => S.hFilter === '전체' ? r.kind !== '주행거리' && r.kind !== '주유·충전' : r.kind === S.hFilter);
   const q = S.hq.trim().toLowerCase();
   if (q) recs = recs.filter(r => (r.title + ' ' + r.meta).toLowerCase().includes(q));
   recs.sort((a,b) => (a.date && b.date) ? (a.date < b.date ? 1 : a.date > b.date ? -1 : (b.km||0) - (a.km||0)) : a.date ? -1 : b.date ? 1 : (b.km||0) - (a.km||0));
@@ -614,6 +669,20 @@ function openEdit(sheet, id){
     commit([{ action:'delete', sheet, id }], '삭제했어요');
   });
 }
+function openAdd(sheet){
+  const sh = $('#sheet');
+  sh.innerHTML = `<h3>보험·보증 추가 · ${esc(carName(C.car))}</h3><form id="afrm" class="form" autocomplete="off" novalidate>${FIELDS[sheet].map(f => fieldHTML(sheet, f, null)).join('')}
+    <div class="hint" style="margin:-6px 0 14px">보증은 만료일과 만료km 중 먼저 오는 쪽으로 판단합니다. 보험을 갱신하면 새 계약을 한 줄 더 추가하세요.</div>
+    <div class="acts"><button type="button" class="btn" data-act="closeSheet">닫기</button><button class="btn primary" type="submit">저장</button></div><div class="ferr" id="ferr"></div></form>`;
+  $('#scrim').classList.add('on'); sh.classList.add('on');
+  $('#afrm').addEventListener('submit', e => {
+    e.preventDefault(); const r = readFields(e.target, sheet), er = $('#ferr');
+    if (!r.명칭) return er.textContent = '명칭을 입력해 주세요. (예: ○○화재 자동차보험)';
+    if (!r.만료일 && !isNum(r.만료km)) return er.textContent = '만료일이나 만료km 중 하나는 입력해 주세요.';
+    if (!isLink(r.증빙링크)) return er.textContent = '증빙 링크는 https:// 로 시작하는 주소를 붙여 넣어 주세요.';
+    commit([{ action:'append', sheet, row: { ID: uid(PREFIX[sheet]), 차량ID: C.car.ID, ...r } }], '추가했어요');
+  });
+}
 function closeSheet(){ $('#scrim').classList.remove('on'); $('#sheet').classList.remove('on'); }
 
 /* ===== 비용 ===== */
@@ -621,6 +690,7 @@ function costRecords(carId = C.car.ID){
   const r = [];
   ofCar(DB['R_정비이력'], carId).forEach(h => { if (isNum(h.비용) && h.비용) r.push({ date:h.일자, amt:h.비용, cat:(C.itemMap[h.항목코드] || {}).분류 ? '정비·' + C.itemMap[h.항목코드].분류 : '정비·기타' }); });
   ofCar(DB['R_세금보험'], carId).forEach(h => { if (isNum(h.금액) && h.금액) r.push({ date:h.일자, amt:h.금액, cat:h.구분 }); });
+  ofCar(DB['R_연료충전'] || [], carId).forEach(h => { if (isNum(h.금액) && h.금액) r.push({ date:h.일자, amt:h.금액, cat:String(h.구분 || '').startsWith('충전') ? '충전' : '주유' }); });
   return r;
 }
 function sumYear(y, carId){ return costRecords(carId).filter(r => r.date && String(r.date).startsWith(y + '-')).reduce((a, r) => a + r.amt, 0); }
@@ -676,6 +746,7 @@ document.addEventListener('click', e => {
   if (lk) { e.preventDefault(); if (isLink(lk.dataset.link)) window.open(lk.dataset.link, '_blank', 'noopener'); return; }
   const t = e.target.closest('button,[data-go]'); if (!t) { return; }
   if (t.dataset.car) { S.car = t.dataset.car; store.set('carlog-car', S.car); S.lines = []; S.rmTouched = false; S.pending = null; return render(); }
+  if (t.dataset.act === 'wAdd') return openAdd('M_보험보증');
   if (t.dataset.act === 'carEdit') return C.car.ID && openEdit('M_차량', C.car.ID);
   if (t.dataset.go) return go(t.dataset.go, { type: t.dataset.type });
   if (t.dataset.act === 'fix') return go('input', { code: t.dataset.code });
@@ -723,7 +794,7 @@ async function start(){
   if (!apiUrl() && !SEED) return renderWelcome();
   document.body.classList.remove('nodb');
   try {
-    DB = await API.load();
+    DB = normDB(await API.load());
     conn.textContent = apiUrl() ? '구글시트 연결됨' : '데모 모드'; conn.className = 'conn ' + (apiUrl() ? 'ok' : 'demo');
     if (!apiUrl()) conn.title = '구글시트 연결 전 — 이 기기 브라우저에만 저장됩니다';
     render();
