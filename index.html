@@ -510,7 +510,7 @@ function renderHome(){
   ${W.past.length ? `<details class="list"><summary>지난 보험·보증 ${W.past.length}개</summary><div class="rows">${W.past.map(wRow).join('')}</div></details>` : ''}
   <details class="list"><summary>여유 있는 항목 ${oks.length}개</summary><div class="rows">${oks.map(statusRow).join('')}</div></details>
   ${car.비고 ? `<details class="card"><summary>차량 메모</summary><div class="inner">${esc(car.비고)}</div></details>` : ''}
-  <div class="acts1" style="margin-top:4px"><button class="btn" data-act="guide" data-kind="accident">🚨 사고 대처요령</button><button class="btn" data-act="guide" data-kind="cycle">🔧 정비 주기 참고</button></div>
+  <div class="acts1" style="margin-top:4px"><button class="btn" data-act="guide" data-kind="accident">🚨 사고 대처요령</button><button class="btn" data-act="guide" data-kind="cycle">🔧 정비 주기·자가점검</button></div>
   <div style="text-align:center"><button class="link" data-act="conn">구글시트 연결 설정</button>${apiUrl() ? '' : ` · <button class="link" data-act="reset">데모 데이터 되돌리기</button>`}</div>`;
 }
 
@@ -723,8 +723,17 @@ const CYCLES = [
 function openGuide(kind){
   const sh = $('#sheet'); let body;
   if (kind === 'cycle') {
-    body = `<h3>정비 주기 참고</h3><div class="guide"><div class="hint" style="margin-bottom:10px">일반 권장 범위입니다. 차량 매뉴얼과 정비소 진단이 우선이며, 정비 시기 계산은 구글시트 M_정비항목의 주기를 따릅니다.</div>
+    body = `<h3>정비 주기·자가점검</h3><div class="guide"><div class="hint" style="margin-bottom:10px">일반 권장 범위입니다. 차량 매뉴얼과 정비소 진단이 우선이며, 정비 시기 계산은 구글시트 M_정비항목의 주기를 따릅니다.</div>
       <div class="tbl" style="box-shadow:none;border:1px solid var(--line)"><table><tbody>${CYCLES.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</tbody></table></div>
+      <h4>보닛 열고 직접 점검 (월 1회, 엔진이 식은 상태에서)</h4><ol>
+        <li><b>냉각수</b>: 반투명 보조탱크(검은 캡 'COOLANT')의 수위가 MIN~MAX 사이인지 봅니다. <b>엔진이 뜨거울 때는 캡을 절대 열지 않습니다.</b> 캡 주변 얼룩이나 마른 자국이 반복되면 누수일 수 있으니 정비소에서 확인합니다.</li>
+        <li><b>워셔액</b>: 파란 캡('WASHER ONLY')에는 워셔액만 넣습니다. 겨울에는 사계절용·동절기용을 써서 얼지 않게 합니다.</li>
+        <li><b>엔진오일</b> (내연기관): 평지에서 게이지를 뽑아 닦고 다시 꽂은 뒤, L~F 사이인지와 색(검고 걸쭉하면 교환 시기)을 봅니다.</li>
+        <li><b>브레이크액</b>: 보조탱크 수위가 MIN 아래로 내려가면 패드 마모나 누유일 수 있으니 바로 점검받습니다.</li>
+        <li><b>12V 배터리</b>: 단자의 흰 가루(부식)와 고정 상태, 표시창 색을 봅니다.</li>
+        <li><b>벨트·호스</b>: 갈라짐·늘어짐, 호스 연결부 누유·누수 흔적을 봅니다.</li>
+        <li><b>타이어</b>: 공기압(운전석 문 안쪽 스티커 기준), 마모(승용 1.6mm·화물 2.4mm 한계), 옆면 상처를 봅니다.</li></ol>
+      <div class="hint">점검하고 보충·교체한 내용은 입력 → 정비에 기록하고, 사진은 증빙 링크로 연결해 두면 이력이 남습니다.</div>
       <h4>전기차</h4><ul><li>엔진오일·점화플러그·타이밍벨트·연료필터가 없습니다.</li><li>감속기오일, 전기차 냉각수, 고전압 배터리 점검은 차량 매뉴얼 주기를 따릅니다.</li><li>브레이크·타이어·에어컨 필터·12V 배터리는 위 표와 같이 관리합니다.</li></ul>
       <div class="src">출처: 정비소 게시 정비 가이드, 소모품 점검주기표, 정비 커뮤니티 경험 정리. 시내 정체가 심한 지역은 브레이크 패드 등의 수명이 더 짧을 수 있습니다.</div></div>`;
   } else {
