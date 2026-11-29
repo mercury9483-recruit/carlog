@@ -283,12 +283,13 @@ function warranties(car, curKm){
     const kmLeft = isNum(w.만료km) ? w.만료km - curKm : null;
     const expired = (days != null && days < 0) || (kmLeft != null && kmLeft < 0);
     const soon = !expired && ((days != null && days <= 60) || (kmLeft != null && kmLeft <= 3000));
-    return { w, days, kmLeft, expired, level: expired ? 'unk' : soon ? 'soon' : 'ok' };
+    const noTerm = days == null && kmLeft == null;   // 만료일·만료km 모두 없음 → 기간 미확인
+    return { w, days, kmLeft, expired, noTerm, level: expired || noTerm ? 'unk' : soon ? 'soon' : 'ok' };
   }).sort((a, b) => String(b.w.만료일 || '').localeCompare(String(a.w.만료일 || '')));
   // 보험이 하나도 유효하지 않으면(갱신 미입력) 알림
   const ins = rows.filter(r => r.w.구분 === '보험');
   const insLapsed = ins.length > 0 && !ins.some(r => !r.expired);
-  return { active: rows.filter(r => !r.expired), past: rows.filter(r => r.expired), soon: rows.filter(r => r.level === 'soon'), insLapsed };
+  return { active: rows.filter(r => !r.expired), past: rows.filter(r => r.expired), soon: rows.filter(r => r.level === 'soon'), insLapsed, noIns: ins.length === 0 };
 }
 function wRow(r){
   const w = r.w, parts = [w.구분];
@@ -296,7 +297,7 @@ function wRow(r){
   if (isNum(w.만료km)) parts.push(r.kmLeft < 0 ? `${fmt(w.만료km)}km 초과` : `${fmt(w.만료km)}km까지 ${fmt(r.kmLeft)}km 남음`);
   return `<button class="row" data-edit="M_보험보증|${esc(w.ID)}"><span class="dot ${r.level}"></span>
     <div class="rm"><div class="rt">${esc(w.명칭 || w.구분)}</div><div class="rs">${esc(parts.join(' · '))}</div></div>
-    <span class="badge ${r.level}">${r.expired ? '만료' : r.level === 'soon' ? '만기 임박' : '유효'}</span>${w.연락처 && telOf(w.연락처) ? `<span class="clip" data-tel="${esc(telOf(w.연락처))}" role="link" aria-label="${esc(w.연락처)} 전화 걸기" title="${esc(w.연락처)} 전화">📞</span>` : ''}${w.증빙링크 && isLink(w.증빙링크) ? `<span class="clip" data-link="${esc(w.증빙링크)}" role="link" aria-label="증빙 열기">📎</span>` : ''}</button>`;
+    <span class="badge ${r.level}">${r.expired ? '만료' : r.noTerm ? '기간 미확인' : r.level === 'soon' ? '만기 임박' : '유효'}</span>${w.연락처 && telOf(w.연락처) ? `<span class="clip" data-tel="${esc(telOf(w.연락처))}" role="link" aria-label="${esc(w.연락처)} 전화 걸기" title="${esc(w.연락처)} 전화">📞</span>` : ''}${w.증빙링크 && isLink(w.증빙링크) ? `<span class="clip" data-link="${esc(w.증빙링크)}" role="link" aria-label="증빙 열기">📎</span>` : ''}</button>`;
 }
 /* ===== 연비·전비 (기록된 주행거리 차이 ÷ 넣은 양, 첫 기록의 양은 제외) ===== */
 function efficiency(car){
@@ -499,11 +500,12 @@ function renderHome(){
   ${urgent.length || W.soon.length ? `<div class="list">${W.soon.map(wRow).join('')}${urgent.map(statusRow).join('')}</div>` : `<div class="card empty">기한이 임박하거나 지난 항목이 없습니다 👍</div>`}
   ${watch.length ? `<div class="h3">관찰 중</div>${watch.map(i => `<div class="card watch"><b>${esc(i.항목명)}</b><p>${esc(i.관찰)}</p></div>`).join('')}` : ''}
   ${unk.length ? `<div class="h3">기록 확인 필요 · ${unk.length}건</div><div class="list">${unk.map(statusRow).join('')}</div>
-    <div class="note">원본 차계부에 교체 기록이 없는 항목입니다. 이미 교체하셨다면 항목을 눌러 이력으로 입력해 주세요.</div>` : ''}
+    <div class="note">교체 기록이 없는 항목입니다. 이미 교체하셨다면 항목을 눌러 이력으로 입력해 주세요.</div>` : ''}
   ${next ? `<div class="h3">다음 로드맵</div><div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline"><b style="font-size:18px">${fmt(next.예정km)}km</b><span class="badge ${next.level}">${next.remKm < 0 ? fmt(-next.remKm) + 'km 지남' : fmt(next.remKm) + 'km 남음'}</span></div>
     <div class="rt" style="margin-top:6px">${esc(next.구분)} · ${esc(next.항목)}</div>
     <div class="bar"><i style="width:${pct}%"></i></div><div class="rs">${next.estDays != null ? eta(next.estDays) : ''}</div></div>` : ''}
   <div class="h3" style="display:flex;justify-content:space-between;align-items:center">보험·보증<button class="link" style="padding:0" data-act="wAdd">+ 추가</button></div>
+  ${W.noIns ? `<div class="note" style="margin:0 4px 8px">이 차량은 보험이 등록되지 않았습니다. + 추가에서 보험사·만료일·사고접수 번호를 넣어 주세요.</div>` : ''}
   ${W.active.length ? `<div class="list">${W.active.map(wRow).join('')}</div>` : `<div class="card empty">등록된 보험·보증이 없습니다. 만기일을 넣으면 60일 전부터 알려 드립니다.</div>`}
   ${W.past.length ? `<details class="list"><summary>지난 보험·보증 ${W.past.length}개</summary><div class="rows">${W.past.map(wRow).join('')}</div></details>` : ''}
   <details class="list"><summary>여유 있는 항목 ${oks.length}개</summary><div class="rows">${oks.map(statusRow).join('')}</div></details>
