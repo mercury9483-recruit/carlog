@@ -544,8 +544,13 @@ function renderLines(){
   box.innerHTML = S.lines.map((l, i) => `<div class="line"><div class="ln">${l.code === 'ETC' ? `<input data-ln="name" data-i="${i}" placeholder="항목 이름" value="${esc(l.name)}" style="width:100%;min-height:38px">` : esc(l.name)}</div>
     <input data-ln="cost" data-i="${i}" inputmode="numeric" placeholder="비용(원)" value="${l.cost ?? ''}"><button type="button" class="x" data-rm="${i}" aria-label="삭제">×</button></div>`).join('')
     || `<div class="hint">아래에서 항목을 골라 추가하세요. 여러 개를 함께 정비했다면 모두 추가합니다.</div>`;
+  // 함께 교체하는 경우가 많은 항목 추천 (그 차량에 해당하고 아직 안 넣은 것만)
+  const codes = S.lines.map(l => l.code);
+  const sug = [...new Set(codes.flatMap(c => WITH[c] || []))].filter(c => !codes.includes(c) && C.items.some(i => i.항목코드 === c));
+  if (sug.length) box.innerHTML += `<div class="hint" style="margin-top:8px">함께 교체하셨나요? ${sug.map(c => `<button type="button" class="chip" style="margin:4px 4px 0 0" data-with="${esc(c)}">+ ${esc(C.itemMap[c].항목명)}</button>`).join('')}</div>`;
   suggestRoad();
 }
+const WITH = { 'E01': ['E19', 'E21'] };   // 엔진오일 → 에어크리너·에어컨 필터
 function renderInput(){
   const el = $('#tab-input'); const type = S.inType; const sheet = TYPES[type];
   let body = '';
@@ -779,6 +784,21 @@ function costRecords(carId = C.car.ID){
   return r;
 }
 function sumYear(y, carId){ return costRecords(carId).filter(r => r.date && String(r.date).startsWith(y + '-')).reduce((a, r) => a + r.amt, 0); }
+/* 연도별 비교 (구글시트 S_연간요약과 같은 기준): 연말 주행거리, 연간 주행, 지출, km당 비용 */
+function yearTable(car){
+  const id = car.ID, kmRows = [DB['R_주행거리'], DB['R_정비이력'], DB['R_세금보험'], DB['R_연료충전'] || []].flatMap(rs => ofCar(rs, id)).filter(r => r.일자 && isNum(r.주행거리));
+  const costs = costRecords(id);
+  const ys = [...kmRows.map(r => r.일자), ...costs.map(r => r.date)].filter(Boolean).map(d => Number(String(d).slice(0, 4)));
+  if (!ys.length) return '';
+  const thisY = new Date().getFullYear(), from = Math.min(...ys);
+  const kmAt = y => Math.max(0, ...kmRows.filter(r => String(r.일자) <= y + '-12-31').map(r => r.주행거리));
+  const rows = []; for (let y = Math.max(from, thisY - 4); y <= thisY; y++) {
+    const k = kmAt(y), prev = kmAt(y - 1), run = k && prev ? k - prev : null, spent = sumYear(y, id);
+    rows.push(`<tr><td>${y}</td><td>${k ? fmt(k) : ''}</td><td>${run != null ? fmt(run) : ''}</td><td>${spent ? fmt(spent) : ''}</td><td>${run > 0 && spent ? fmt(Math.round(spent / run)) : ''}</td></tr>`);
+  }
+  return `<div class="h3">연도별 비교 · ${esc(carName(car))}</div><div class="tbl"><table><thead><tr><th>연도</th><th>연말 km</th><th>연간 주행</th><th>지출(원)</th><th>km당</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
+    <div class="note">연간 주행은 그해와 전년 말 기록의 차이입니다. 중간 기록이 없으면 다음 해에 몰려 보입니다.</div>`;
+}
 function renderCost(){
   const el = $('#tab-cost'); const y = S.year; const recs = costRecords();
   const inYear = recs.filter(r => r.date && r.date.startsWith(y + '-'));
@@ -798,6 +818,7 @@ function renderCost(){
       ${cats.map(c => `<tr><td>${esc(c)}</td>${grid[c].map(v => `<td>${v ? fmt(v) : ''}</td>`).join('')}<td class="sum">${fmt(grid[c].reduce((a, b) => a + b, 0))}</td></tr>`).join('')}
       <tr><td>합계</td>${monthly.map(v => `<td class="sum">${v ? fmt(v) : ''}</td>`).join('')}<td class="sum">${fmt(total)}</td></tr></tbody></table></div>` : ''}
     ${undated ? `<div class="note">일자가 없는 기록의 비용 ${fmt(undated)}원은 연도별 집계에서 제외됩니다. 이력에서 일자를 입력해 주세요.</div>` : ''}
+    ${yearTable(C.car)}
     ${(() => { const cs = cars(); if (cs.length < 2) return '';
       const sums = cs.map(c => ({ c, v: sumYear(y, c.ID) })), all = sums.reduce((a, s) => a + s.v, 0);
       return `<div class="h3">${y}년 차량별 지출</div><div class="list">${sums.map(s => `<button class="row" data-car="${esc(s.c.ID)}"><div class="rm"><div class="rt">${esc(carName(s.c))}</div></div><span class="amt">${s.v ? fmt(s.v) + '원' : '—'}</span></button>`).join('')}
@@ -842,6 +863,7 @@ document.addEventListener('click', e => {
   if (t.dataset.act === 'closeSheet') return closeSheet();
   if (t.dataset.act === 'reset') { store.del('carlog-demo'); API.load().then(d => { DB = d; toast('데모 데이터를 되돌렸어요'); render(); }); return; }
   if (t.dataset.type) { S.inType = t.dataset.type; S.lines = []; S.rmTouched = false; return render(); }
+  if (t.dataset.with) { const it = C.itemMap[t.dataset.with]; if (it && !S.lines.some(l => l.code === it.항목코드)) S.lines.push({ code: it.항목코드, name: it.항목명, cost: null }); return renderLines(); }
   if (t.id === 'addItem') {
     const sel = $('#itemSel'); const code = sel.value; if (!code) return;
     if (code !== 'ETC' && S.lines.some(l => l.code === code)) return toast('이미 추가된 항목입니다');
