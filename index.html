@@ -127,6 +127,13 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--acc);outline-off
 .carbar:empty{display:none}
 .acts1{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
 .acts1 .btn{flex:1;font-size:14px;padding:9px 12px;min-height:40px;text-align:center;text-decoration:none}
+.guide h4{margin:16px 0 6px;font-size:14.5px}
+.guide ol,.guide ul{margin:0;padding-left:20px;font-size:14px;line-height:1.6}
+.guide li{margin-bottom:4px}
+.guide .src{font-size:12px;color:var(--sub);margin-top:12px}
+.guide table{font-size:13px}
+.guide td{white-space:normal;text-align:left}
+.guide td:first-child{position:static;white-space:nowrap}
 .tag{font-size:11.5px;font-weight:650;color:var(--sub);background:var(--soft);border-radius:6px;padding:1px 7px;margin-right:6px}
 
 /* 비용 */
@@ -497,6 +504,7 @@ function renderHome(){
   ${W.past.length ? `<details class="list"><summary>지난 보험·보증 ${W.past.length}개</summary><div class="rows">${W.past.map(wRow).join('')}</div></details>` : ''}
   <details class="list"><summary>여유 있는 항목 ${oks.length}개</summary><div class="rows">${oks.map(statusRow).join('')}</div></details>
   ${car.비고 ? `<details class="card"><summary>차량 메모</summary><div class="inner">${esc(car.비고)}</div></details>` : ''}
+  <div class="acts1" style="margin-top:4px"><button class="btn" data-act="guide" data-kind="accident">🚨 사고 대처요령</button><button class="btn" data-act="guide" data-kind="cycle">🔧 정비 주기 참고</button></div>
   <div style="text-align:center"><button class="link" data-act="conn">구글시트 연결 설정</button>${apiUrl() ? '' : ` · <button class="link" data-act="reset">데모 데이터 되돌리기</button>`}</div>`;
 }
 
@@ -561,6 +569,7 @@ function renderInput(){
       if (f[0] === '주행거리' && (type === '주행거리' || type === '세금·기타' || type === '주유·충전')) v = type === '주행거리' ? C.currentKm : null;
       return fieldHTML(sheet, f, v);
     }).join('');
+    if (type === '사고') body = `<div class="hint" style="margin:-4px 0 12px"><button type="button" class="link" style="padding:0" data-act="guide" data-kind="accident">🚨 사고 대처요령 보기</button></div>` + body;
     if (type === '세금·기타') body += `<label id="nextInsp" style="display:none"><span>다음 검사일</span><input type="date" name="다음검사일"></label>`;
   }
   el.innerHTML = `<h2 class="h2">기록 입력</h2>
@@ -683,6 +692,64 @@ function openAdd(sheet){
     commit([{ action:'append', sheet, row: { ID: uid(PREFIX[sheet]), 차량ID: C.car.ID, ...r } }], '추가했어요');
   });
 }
+/* ===== 참고: 사고 대처요령 · 정비 주기 (일반 정보, 차량 매뉴얼·약관이 우선) ===== */
+const CYCLES = [
+  ['엔진오일', '5,000~10,000km (합성유 10,000km) · 최대 1년'],
+  ['에어크리너', '엔진오일 교환 때 함께'],
+  ['에어컨(향균) 필터', '10,000km 또는 6개월~1년'],
+  ['자동변속기 오일', '40,000~50,000km 점검 후 교환'],
+  ['브레이크 오일', '30,000~40,000km (약 2년)'],
+  ['파워스티어링 오일', '40,000km (유압식만 해당)'],
+  ['냉각수(부동액)', '2~3년 또는 60,000km'],
+  ['구동(액세서리) 벨트', '2년 또는 30,000~40,000km 점검'],
+  ['타이밍벨트', '60,000~100,000km (체인 방식은 교환 불필요)'],
+  ['연료필터', '30,000~60,000km (디젤은 수분 분리 점검)'],
+  ['점화플러그', '20,000km 점검 · 일반 50,000 / 백금 100,000km (가솔린)'],
+  ['배터리', '2년 또는 50,000km 점검'],
+  ['타이어', '2년 또는 40,000km 점검 · 마모한계 승용 1.6mm, 화물 2.4mm'],
+  ['타이어 위치교환', '10,000~20,000km'],
+  ['앞 브레이크 패드', '20,000km 점검'],
+  ['뒤 브레이크 라이닝', '40,000~60,000km 점검'],
+  ['휠얼라인먼트', '40,000~50,000km 또는 편마모·쏠림 때']
+];
+function openGuide(kind){
+  const sh = $('#sheet'); let body;
+  if (kind === 'cycle') {
+    body = `<h3>정비 주기 참고</h3><div class="guide"><div class="hint" style="margin-bottom:10px">일반 권장 범위입니다. 차량 매뉴얼과 정비소 진단이 우선이며, 정비 시기 계산은 구글시트 M_정비항목의 주기를 따릅니다.</div>
+      <div class="tbl" style="box-shadow:none;border:1px solid var(--line)"><table><tbody>${CYCLES.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</tbody></table></div>
+      <h4>전기차</h4><ul><li>엔진오일·점화플러그·타이밍벨트·연료필터가 없습니다.</li><li>감속기오일, 전기차 냉각수, 고전압 배터리 점검은 차량 매뉴얼 주기를 따릅니다.</li><li>브레이크·타이어·에어컨 필터·12V 배터리는 위 표와 같이 관리합니다.</li></ul>
+      <div class="src">출처: 정비소 게시 정비 가이드, 소모품 점검주기표, 정비 커뮤니티 경험 정리. 시내 정체가 심한 지역은 브레이크 패드 등의 수명이 더 짧을 수 있습니다.</div></div>`;
+  } else {
+    const ins = (C && C.car.ID) ? ofCar(DB['M_보험보증'] || [], C.car.ID).filter(w => w.구분 === '보험' && (!w.만료일 || dayDiff(today(), parseD(w.만료일)) >= 0)) : [];
+    body = `<h3>사고 대처요령</h3><div class="guide">
+      ${C && C.car.ID ? `<div class="card" style="box-shadow:none;border:1px solid var(--line);padding:12px;margin:0">${esc(carName(C.car))} 보험: <b>${ins.length ? ins.map(w => esc(w.명칭) + (w.만료일 ? ` (${esc(w.만료일)}까지)` : '')).join(', ') : '등록된 유효 보험 없음'}</b></div>` : ''}
+      <h4>1. 사고 직후</h4><ol>
+        <li>비상등을 켜고 안전삼각대를 차 뒤쪽에 설치합니다 (주간 100m, 야간 200m 이상).</li>
+        <li>탑승자는 가드레일 밖 등 안전한 곳으로 피합니다.</li>
+        <li>다친 사람이 있으면 <b>119</b>, 필요하면 <b>112</b>에 신고합니다. 부상자를 두고 떠나면 뺑소니가 됩니다.</li></ol>
+      <h4>2. 증거 남기기</h4><ol>
+        <li>블랙박스 영상을 따로 저장해 둡니다.</li>
+        <li>차량 위치·파손 부위·도로·신호를 멀리서와 가까이서 사진으로 찍습니다.</li>
+        <li>상대 차량번호, 연락처, 가입 보험사를 확인합니다.</li></ol>
+      <h4>3. 보험 접수와 견인</h4><ol>
+        <li>내 보험사에 사고를 접수하고 현장 출동을 요청합니다.</li>
+        <li>견인은 보험사 긴급출동(견인 거리 한도 확인)을 이용하고, 현장에 먼저 온 견인차에 바로 맡기지 않습니다.</li>
+        <li>과도한 견인비를 요구받으면 영수증을 받아 국토교통부·관할 구청 또는 소비자상담센터(<b>1372</b>)에 신고합니다.</li></ol>
+      <h4>4. 치료와 합의</h4><ol>
+        <li>아프면 진료를 받고 진단서를 받아 둡니다. 병원은 직접 고를 수 있습니다.</li>
+        <li>합의를 서두르지 않습니다. 손해배상 청구는 보통 사고일로부터 3년 안에 하면 됩니다.</li>
+        <li>합의금 액수를 먼저 말하지 말고 보험사 제시액을 먼저 들어 봅니다.</li>
+        <li>"후유증은 나중에 보상"이라는 합의서 문구는 사고와의 관련성을 내가 입증해야 하므로 주의합니다.</li>
+        <li>수리 기간에는 대차(렌트)를 받거나, 대차를 안 하면 약관에 따른 교통비를 청구할 수 있습니다.</li></ol>
+      <h4>5. 다툼이 생기면</h4><ol>
+        <li>과실비율 이견은 손해보험협회 과실비율 분쟁심의 또는 소송으로 다툽니다.</li>
+        <li>금융감독원 민원은 <b>내 보험사</b>가 부당하게 처리했을 때 넣는 곳입니다.</li>
+        <li>사고 내용은 이 앱 입력 → 사고에 기록하고, 사진은 증빙 링크로 연결해 둡니다.</li></ol>
+      <div class="src">일반 안내입니다. 실제 보상은 가입한 보험 약관과 보험사·전문가 상담을 따릅니다.</div></div>`;
+  }
+  sh.innerHTML = body + `<div class="acts" style="grid-template-columns:1fr;margin-top:14px"><button type="button" class="btn" data-act="closeSheet">닫기</button></div>`;
+  $('#scrim').classList.add('on'); sh.classList.add('on'); sh.scrollTop = 0;
+}
 function closeSheet(){ $('#scrim').classList.remove('on'); $('#sheet').classList.remove('on'); }
 
 /* ===== 비용 ===== */
@@ -746,6 +813,7 @@ document.addEventListener('click', e => {
   if (lk) { e.preventDefault(); if (isLink(lk.dataset.link)) window.open(lk.dataset.link, '_blank', 'noopener'); return; }
   const t = e.target.closest('button,[data-go]'); if (!t) { return; }
   if (t.dataset.car) { S.car = t.dataset.car; store.set('carlog-car', S.car); S.lines = []; S.rmTouched = false; S.pending = null; return render(); }
+  if (t.dataset.act === 'guide') return openGuide(t.dataset.kind);
   if (t.dataset.act === 'wAdd') return openAdd('M_보험보증');
   if (t.dataset.act === 'carEdit') return C.car.ID && openEdit('M_차량', C.car.ID);
   if (t.dataset.go) return go(t.dataset.go, { type: t.dataset.type });
