@@ -123,6 +123,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--acc);outline-off
 .hrow .amt{font-weight:650;font-variant-numeric:tabular-nums;font-size:14px;white-space:nowrap}
 .clip{flex:none;font-size:17px;padding:4px 6px;border-radius:8px;cursor:pointer}
 .clip:active{background:var(--soft)}
+.telbtn{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:8px;background:var(--acc);color:var(--acc-ink);border-radius:12px;padding:11px 14px;font-weight:700;text-decoration:none}
 .carbar{margin:0 0 4px}
 .carbar:empty{display:none}
 .acts1{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
@@ -267,6 +268,8 @@ const curCar = () => { const cs = cars(); return cs.find(c => c.ID === S.car) ||
 // 정비 항목 적용: 공통(빈칸) / 내연(전기 제외) / 디젤·가솔린·LPG·전기(동력과 같을 때)
 const applies = (item, car) => { const a = item.적용 || '공통', p = (car && car.동력) || ''; return a === '공통' || (a === '내연' && p !== '전기') || a === p; };
 const isLink = v => !v || /^https:\/\/\S+$/.test(v);
+const telOf = v => String(v || '').replace(/[^\d]/g, '');   // 전화 걸기용 숫자만
+const isTel = v => !v || /^[\d\s()+-]{7,20}$/.test(String(v));
 const isEV = car => (car && car.동력) === '전기';
 const fuelKinds = car => isEV(car) ? ['충전(완속)','충전(급속)'] : ['주유'];
 // 새 시트가 아직 없는 API(재배포 전)에서도 화면이 깨지지 않게 빈 목록으로 채움
@@ -293,7 +296,7 @@ function wRow(r){
   if (isNum(w.만료km)) parts.push(r.kmLeft < 0 ? `${fmt(w.만료km)}km 초과` : `${fmt(w.만료km)}km까지 ${fmt(r.kmLeft)}km 남음`);
   return `<button class="row" data-edit="M_보험보증|${esc(w.ID)}"><span class="dot ${r.level}"></span>
     <div class="rm"><div class="rt">${esc(w.명칭 || w.구분)}</div><div class="rs">${esc(parts.join(' · '))}</div></div>
-    <span class="badge ${r.level}">${r.expired ? '만료' : r.level === 'soon' ? '만기 임박' : '유효'}</span>${w.증빙링크 && isLink(w.증빙링크) ? `<span class="clip" data-link="${esc(w.증빙링크)}" role="link" aria-label="증빙 열기">📎</span>` : ''}</button>`;
+    <span class="badge ${r.level}">${r.expired ? '만료' : r.level === 'soon' ? '만기 임박' : '유효'}</span>${w.연락처 && telOf(w.연락처) ? `<span class="clip" data-tel="${esc(telOf(w.연락처))}" role="link" aria-label="${esc(w.연락처)} 전화 걸기" title="${esc(w.연락처)} 전화">📞</span>` : ''}${w.증빙링크 && isLink(w.증빙링크) ? `<span class="clip" data-link="${esc(w.증빙링크)}" role="link" aria-label="증빙 열기">📎</span>` : ''}</button>`;
 }
 /* ===== 연비·전비 (기록된 주행거리 차이 ÷ 넣은 양, 첫 기록의 양은 제외) ===== */
 function efficiency(car){
@@ -393,7 +396,7 @@ let C = null;
 const FIELDS = {
   'R_정비이력': [['일자','date'],['주행거리','num'],['항목명','text'],['업체','text'],['비용','num'],['비고','text'],['증빙링크','url']],
   'R_연료충전': [['일자','date'],['주행거리','num'],['구분','select',['주유','충전(완속)','충전(급속)']],['양','num'],['금액','num'],['장소','text'],['비고','text'],['증빙링크','url']],
-  'M_보험보증': [['구분','select',['보험','보증','기타']],['명칭','text'],['시작일','date'],['만료일','date'],['만료km','num'],['금액','num'],['비고','text'],['증빙링크','url']],
+  'M_보험보증': [['구분','select',['보험','보증','기타']],['명칭','text'],['시작일','date'],['만료일','date'],['만료km','num'],['금액','num'],['연락처','tel'],['비고','text'],['증빙링크','url']],
   'R_세금보험': [['일자','date'],['구분','select',['자동차세','보험','종합검사','세차','통행·주차','과태료','기타']],['금액','num'],['주행거리','num'],['비고','text'],['증빙링크','url']],
   'R_사고':     [['일자','date'],['내용','area'],['처리상태','select',['메모','접수','진행','종결']],['비고','text'],['증빙링크','url']],
   'M_차량':     [['별칭','text'],['차종','text'],['최초등록일','date'],['다음검사일','date'],['증빙폴더','url'],['비고','area']],
@@ -401,7 +404,7 @@ const FIELDS = {
 };
 const TYPES = { '정비':'R_정비이력', '주유·충전':'R_연료충전', '세금·기타':'R_세금보험', '사고':'R_사고', '주행거리':'R_주행거리' };
 const PREFIX = { 'R_정비이력':'H', 'R_세금보험':'T', 'R_사고':'A', 'R_주행거리':'K', 'R_연료충전':'F', 'M_보험보증':'W' };
-const LABEL = { '주행거리':'주행거리 (km)', '금액':'금액 (원)', '비용':'비용 (원)', '증빙링크':'증빙 링크 (선택 · 드라이브 파일 링크)', '증빙폴더':'증빙 폴더 링크 (드라이브 폴더)' };
+const LABEL = { '주행거리':'주행거리 (km)', '금액':'금액 (원)', '비용':'비용 (원)', '증빙링크':'증빙 링크 (선택 · 드라이브 파일 링크)', '증빙폴더':'증빙 폴더 링크 (드라이브 폴더)', '연락처':'연락처 (사고접수·긴급출동 번호)' };
 
 function fieldHTML(sheet, [name, kind, opts], val){
   let lbl = LABEL[name] || name;
@@ -413,6 +416,7 @@ function fieldHTML(sheet, [name, kind, opts], val){
   if (kind === 'area') return `<label><span>${lbl}</span><textarea name="${name}">${esc(v)}</textarea></label>`;
   if (kind === 'date') return `<label><span>${lbl}</span><input type="date" name="${name}" value="${esc(v)}"></label>`;
   if (kind === 'num') return `<label><span>${lbl}</span><input name="${name}" inputmode="numeric" value="${isNum(v) ? v : esc(v)}"></label>`;
+  if (kind === 'tel') return `<label><span>${lbl}</span><input type="tel" name="${name}" inputmode="tel" placeholder="예: 1588-5656" value="${esc(v)}"></label>`;
   if (kind === 'url') return `<label><span>${lbl}</span><input type="url" name="${name}" inputmode="url" placeholder="https://drive.google.com/…" value="${esc(v)}"></label>`;
   return `<label><span>${lbl}</span><input name="${name}" value="${esc(v)}"></label>`;
 }
@@ -670,6 +674,7 @@ function openEdit(sheet, id){
     e.preventDefault(); const r = readFields(e.target, sheet);
     const bad = FIELDS[sheet].find(([n, k]) => k === 'url' && !isLink(r[n]));
     if (bad) { $('#ferr').textContent = '링크는 https:// 로 시작하는 주소를 붙여 넣어 주세요.'; return; }
+    if (!isTel(r.연락처)) { $('#ferr').textContent = '연락처는 숫자와 - 로 입력해 주세요. (예: 1588-5656)'; return; }
     if (e.target.elements['로드맵ID']) r.로드맵ID = e.target.elements['로드맵ID'].value || null;
     commit([{ action:'update', sheet, id, row: r }], isCar ? '차량 정보를 저장했어요' : '수정했어요');
   });
@@ -689,6 +694,7 @@ function openAdd(sheet){
     if (!r.명칭) return er.textContent = '명칭을 입력해 주세요. (예: ○○화재 자동차보험)';
     if (!r.만료일 && !isNum(r.만료km)) return er.textContent = '만료일이나 만료km 중 하나는 입력해 주세요.';
     if (!isLink(r.증빙링크)) return er.textContent = '증빙 링크는 https:// 로 시작하는 주소를 붙여 넣어 주세요.';
+    if (!isTel(r.연락처)) return er.textContent = '연락처는 숫자와 - 로 입력해 주세요. (예: 1588-5656)';
     commit([{ action:'append', sheet, row: { ID: uid(PREFIX[sheet]), 차량ID: C.car.ID, ...r } }], '추가했어요');
   });
 }
@@ -722,11 +728,12 @@ function openGuide(kind){
   } else {
     const ins = (C && C.car.ID) ? ofCar(DB['M_보험보증'] || [], C.car.ID).filter(w => w.구분 === '보험' && (!w.만료일 || dayDiff(today(), parseD(w.만료일)) >= 0)) : [];
     body = `<h3>사고 대처요령</h3><div class="guide">
-      ${C && C.car.ID ? `<div class="card" style="box-shadow:none;border:1px solid var(--line);padding:12px;margin:0">${esc(carName(C.car))} 보험: <b>${ins.length ? ins.map(w => esc(w.명칭) + (w.만료일 ? ` (${esc(w.만료일)}까지)` : '')).join(', ') : '등록된 유효 보험 없음'}</b></div>` : ''}
+      ${C && C.car.ID ? `<div class="card" style="box-shadow:none;border:1px solid var(--line);padding:12px;margin:0">${esc(carName(C.car))} 보험: <b>${ins.length ? ins.map(w => esc(w.명칭) + (w.만료일 ? ` (${esc(w.만료일)}까지)` : '')).join(', ') : '등록된 유효 보험 없음'}</b>
+        ${ins.filter(w => telOf(w.연락처)).map(w => `<a class="telbtn" href="tel:${esc(telOf(w.연락처))}">📞 ${esc(w.명칭)} 사고접수 ${esc(w.연락처)}</a>`).join('')}</div>` : ''}
       <h4>1. 사고 직후</h4><ol>
         <li>비상등을 켜고 안전삼각대를 차 뒤쪽에 설치합니다 (주간 100m, 야간 200m 이상).</li>
         <li>탑승자는 가드레일 밖 등 안전한 곳으로 피합니다.</li>
-        <li>다친 사람이 있으면 <b>119</b>, 필요하면 <b>112</b>에 신고합니다. 부상자를 두고 떠나면 뺑소니가 됩니다.</li></ol>
+        <li>다친 사람이 있으면 <a href="tel:119" style="color:var(--acc);font-weight:700">📞 119</a>, 필요하면 <a href="tel:112" style="color:var(--acc);font-weight:700">📞 112</a>에 신고합니다. 부상자를 두고 떠나면 뺑소니가 됩니다.</li></ol>
       <h4>2. 증거 남기기</h4><ol>
         <li>블랙박스 영상을 따로 저장해 둡니다.</li>
         <li>차량 위치·파손 부위·도로·신호를 멀리서와 가까이서 사진으로 찍습니다.</li>
@@ -734,7 +741,7 @@ function openGuide(kind){
       <h4>3. 보험 접수와 견인</h4><ol>
         <li>내 보험사에 사고를 접수하고 현장 출동을 요청합니다.</li>
         <li>견인은 보험사 긴급출동(견인 거리 한도 확인)을 이용하고, 현장에 먼저 온 견인차에 바로 맡기지 않습니다.</li>
-        <li>과도한 견인비를 요구받으면 영수증을 받아 국토교통부·관할 구청 또는 소비자상담센터(<b>1372</b>)에 신고합니다.</li></ol>
+        <li>과도한 견인비를 요구받으면 영수증을 받아 국토교통부·관할 구청 또는 소비자상담센터(<a href="tel:1372" style="color:var(--acc);font-weight:700">📞 1372</a>)에 신고합니다.</li></ol>
       <h4>4. 치료와 합의</h4><ol>
         <li>아프면 진료를 받고 진단서를 받아 둡니다. 병원은 직접 고를 수 있습니다.</li>
         <li>합의를 서두르지 않습니다. 손해배상 청구는 보통 사고일로부터 3년 안에 하면 됩니다.</li>
@@ -809,6 +816,8 @@ function renderRoad(){
 
 /* ===== 이벤트 ===== */
 document.addEventListener('click', e => {
+  const tl = e.target.closest('[data-tel]');
+  if (tl) { e.preventDefault(); if (tl.dataset.tel) location.href = 'tel:' + tl.dataset.tel; return; }
   const lk = e.target.closest('[data-link]');
   if (lk) { e.preventDefault(); if (isLink(lk.dataset.link)) window.open(lk.dataset.link, '_blank', 'noopener'); return; }
   const t = e.target.closest('button,[data-go]'); if (!t) { return; }
