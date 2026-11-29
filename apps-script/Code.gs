@@ -156,3 +156,31 @@ function testRead() {
   const d = readAll_();
   Object.keys(d).forEach(function (k) { Logger.log(k + ': ' + d[k].length + '행'); });
 }
+
+/* ---------- 매월 자동 백업 ----------
+ * 시트 파일이 있는 폴더 안 '차계부_백업' 폴더에 매월 1일 새벽 3시(서울) 사본을 만듭니다.
+ * 처음 한 번만 편집기에서 setupBackupTrigger 를 실행해 권한을 승인하면 이후 자동으로 돕니다.
+ * 사본은 지우지 않고 쌓입니다(한 달에 파일 하나, 용량이 작음). 복원은 사본을 열어 필요한 시트를 복사합니다.
+ * 웹 앱 배포와는 별개로 동작하므로 이 함수만 추가할 때는 재배포가 필요 없습니다.
+ */
+const BACKUP_FOLDER_NAME = '차계부_백업';
+
+function backupMonthly() {
+  const file = DriveApp.getFileById(SPREADSHEET_ID);
+  const parents = file.getParents();
+  const parent = parents.hasNext() ? parents.next() : DriveApp.getRootFolder();
+  const found = parent.getFoldersByName(BACKUP_FOLDER_NAME);
+  const folder = found.hasNext() ? found.next() : parent.createFolder(BACKUP_FOLDER_NAME);
+  const name = file.getName() + '_백업_' + Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
+  file.makeCopy(name, folder);
+  Logger.log('백업 완료: ' + folder.getName() + '/' + name);
+}
+
+/** 편집기에서 한 번 실행: 매월 1일 새벽 3시 백업 트리거 등록(기존 백업 트리거는 교체) + 즉시 1회 백업 */
+function setupBackupTrigger() {
+  ScriptApp.getProjectTriggers()
+    .filter(function (t) { return t.getHandlerFunction() === 'backupMonthly'; })
+    .forEach(function (t) { ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('backupMonthly').timeBased().onMonthDay(1).atHour(3).inTimezone(TZ).create();
+  backupMonthly();
+}
